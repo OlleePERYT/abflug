@@ -762,7 +762,7 @@ window.Abflug = (() => {
   ];
 
   // W, H: Spielfläche in logischen Pixeln (Handy-Maß). Z vergrößert alles auf Tablets.
-  let W = 0, H = 0, DPR = 1, Z = 1, lay = null;
+  let W = 0, H = 0, DPR = 1, Z = 1, lay = null, land = false;
   let levelIdx = 0, maxLevel = store.get("abflug.max", 0), muted = store.get("abflug.muted", false);
   // Siegesserie: Jeder Sieg in Folge bringt fürs nächste Level einen Schlepper mehr (höchstens 3).
   // Reisepass: zählt Touristen pro Land, Stempel an festen Schwellen.
@@ -1121,31 +1121,40 @@ window.Abflug = (() => {
   function layout() {
     // Große Bildschirme: in Handy-Maßen rechnen und alles mit Z vergrößern, statt einen schmalen Streifen zu zeigen.
     const vw = window.innerWidth, vh = window.innerHeight;
-    Z = Math.max(1, Math.min(2, vw / 430, vh / 880));
+    // Querformat (z. B. iPhone Duo aufgeklappt, Tablet quer): wie ein Buch, links Terminal, rechts Vorfeld.
+    land = vw > vh * 1.2 && vw >= 640;
+    Z = land ? Math.max(1, Math.min(2, vw / 900, vh / 620)) : Math.max(1, Math.min(2, vw / 430, vh / 880));
     document.documentElement.style.setProperty("--z", Z);
     W = vw / Z; H = vh / Z; DPR = Math.min(2, window.devicePixelRatio || 1);
     cv.width = Math.round(vw * DPR); cv.height = Math.round(vh * DPR);
     cv.style.width = vw + "px"; cv.style.height = vh + "px";
     sprites = {}; pats = {};
     if (!S) return;
-    const gw = Math.min(W, 520), ox = (W - gw) / 2;
+    const tot = Math.min(W - 16, 1080), X0 = (W - tot) / 2, half = tot / 2;
+    const gw = land ? Math.min(half - 8, 520) : Math.min(W, 520), ox = land ? X0 + (half - gw) / 2 : (W - gw) / 2;
     // Kopfzeile über der Insel ausrichten, nicht an den Bildschirmrändern.
-    const pad = Math.max(16, ((W - gw) / 2 + 8) * Z) + "px";
+    const pad = Math.max(16, ((land ? X0 : (W - gw) / 2) + 8) * Z) + "px";
     $(".hud").style.paddingLeft = pad; $(".hud").style.paddingRight = pad;
+    // Quer: Hinweise über der Terminalseite, damit das Vorfeld frei bleibt.
+    const hint = $(".hint"); if (hint) { hint.style.left = land ? (X0 + half / 2) * Z + "px" : ""; hint.style.width = land ? `min(${half - 16}px, 400px)` : ""; }
     const hudB = $(".hud").getBoundingClientRect().bottom / Z;
     const sab = (parseFloat(getComputedStyle($("#safe")).paddingBottom) || 0) / Z;
     const top = hudB + 2;
     const avail = H - top - sab - 10;
     // Terminal bekommt mehr Höhe für größere Touristen, die Gates weniger.
-    const termH = Math.round(Math.max(220, Math.min(avail * 0.37, 330)));
-    const gatesH = Math.round(Math.max(84, Math.min(avail * 0.12, 104)));
-    const apronTop = top + termH + gatesH + 16;
-    const apronH = H - sab - 30 - apronTop;
+    const gatesH = Math.round(Math.max(84, Math.min(avail * (land ? 0.17 : 0.12), 104)));
+    // Quer: Gates und Rollweg ganz unten, darüber links Ring, rechts Vorfeld.
+    // Breite Hochformate (z. B. iPhone Duo aufgeklappt hochkant): Der Ring wird größer, also braucht das Terminal mehr Höhe für die Zuläufe.
+    const dd = Math.max(12, Math.min(19, Math.floor(gw / 22))), ringNeed = 26 + 4 * dd + 6 + 1.4 * (4 * dd + 6) + 4 * dd + 20;
+    const termH = land ? Math.round(H - sab - 22 - gatesH - top) : Math.round(Math.max(220, Math.min(avail * 0.37, 330), Math.min(ringNeed, avail * 0.45)));
+    const apronTop = land ? top + 8 : top + termH + gatesH + 16;
+    const apronH = land ? top + termH - 24 - apronTop : H - sab - 30 - apronTop;
     // Links und rechts bleibt ein Streifen für Fluglotse und Pilot.
     const sideW = 50;
-    const cell = Math.max(16, Math.floor(Math.min((gw - 8 - 2 * sideW) / S.cols, apronH / S.rows, 64)));
-    // Vorfeld direkt unter den Gates, übriger Platz bleibt unten.
-    const ax = ox + (gw - cell * S.cols) / 2, ay = apronTop;
+    const px = land ? X0 + half : ox, pw = land ? half : gw;
+    const cell = Math.max(16, Math.floor(Math.min((pw - 8 - 2 * sideW) / S.cols, apronH / S.rows, 64)));
+    // Vorfeld direkt unter den Gates, übriger Platz bleibt unten. Quer: unten am Vorfeld, direkt über dem Rollweg.
+    const ax = px + (pw - cell * S.cols) / 2, ay = land ? apronTop + apronH - cell * S.rows : apronTop;
 
     // Wartering als Stadion, Ausgang unten in der Mitte. Zuläufe kommen von oben.
     const d = Math.max(12, Math.min(19, Math.floor(gw / 22)));
@@ -1171,13 +1180,17 @@ window.Abflug = (() => {
     const slotW = Math.min((gw - 24) / 5, 82), slotH = gatesH - 30;
     const gc = Math.min(slotH / 3.85, slotW * 0.92);
     const gates = [0, 1, 2, 3, 4].map(i => ({ x: cx + (i - 2) * slotW, y: gy0 + 12 + slotH / 2 }));
-    const islandBottom = Math.min(H - sab - 4, ay + cell * S.rows + 26);
+    const islandBottom = land ? H - sab - 4 : Math.min(H - sab - 4, ay + cell * S.rows + 26);
+    const island = land ? { x: X0, y: -40, w: tot, h: islandBottom + 40 } : { x: ox + 4, y: -40, w: gw - 8, h: islandBottom + 40 };
     lay = {
-      ox, gw, top, termH, gatesH, gy0, slotW, slotH, gc, gates, cell, ax, ay, d, laneW, cx, arms,
+      land, ox, gw, top, termH, gatesH, gy0, slotW, slotH, gc, gates, cell, ax, ay, d, laneW, cx, arms,
       ring, rad, cyR, x0, x1, exit: { x: cx, y: cyR + rad },
       capRows: chal?.id === "sicht" ? { L: 1, R: 1 } : { L: Math.min(5, Math.floor((arms.L.total - d) / d)), R: Math.min(5, Math.floor((arms.R.total - d) / d)) },
       laneY: gy0 + gatesH + 6, sab,
-      island: { x: ox + 4, y: -40, w: gw - 8, h: islandBottom + 40 },
+      island,
+      // T: Terminalseite, P: Vorfeldseite. Im Hochformat beide gleich der ganzen Insel.
+      T: land ? { x: ox + 4, y: -40, w: gw - 8, h: gy0 + 40 } : island,
+      P: land ? { x: px, y: -40, w: pw, h: gy0 + 40 } : island,
     };
   }
 
@@ -1230,7 +1243,13 @@ window.Abflug = (() => {
     const g = lay.gates[p.gate], ly = lay.laneY;
     const minX = lay.ox + c * 0.5, maxX = lay.ox + lay.gw - c * 0.5;
     const pts = [[cen.x, cen.y]];
-    if (dy < 0) pts.push([cen.x, ly]);
+    if (lay.land) {
+      // Quer: Das Vorfeld liegt über dem Rollweg. Raus aus dem Raster, dann seitlich vorbei nach unten.
+      const gl = lay.ax - c * 0.6, gr = lay.ax + S.cols * c + c * 0.6, near = cen.x < lay.ax + (S.cols * c) / 2 ? gl : gr;
+      if (dy > 0) pts.push([cen.x, ly]);
+      else if (dy < 0) { const y1 = Math.max(lay.top + 4, cen.y - out); pts.push([cen.x, y1], [near, y1], [near, ly]); }
+      else { const x1 = dx > 0 ? Math.max(gr, cen.x + dx * out) : Math.min(gl, cen.x + dx * out); pts.push([x1, cen.y], [x1, ly]); }
+    } else if (dy < 0) pts.push([cen.x, ly]);
     else if (dy > 0) {
       const y1 = Math.min(H - 6, cen.y + out);
       const sideX = cen.x < lay.cx ? Math.max(lay.ox + 12, lay.ax - c * 0.6) : Math.min(lay.ox + lay.gw - 12, lay.ax + S.cols * c + c * 0.6);
@@ -1609,7 +1628,7 @@ window.Abflug = (() => {
     ctx.restore();
   }
   function drawTerminalDeco(t) {
-    const I = lay.island, top = lay.top, gy0 = lay.gy0;
+    const I = lay.T, top = lay.top, gy0 = lay.gy0;
     const ringL = lay.x0 - lay.rad - lay.laneW / 2 - 6, ringR = lay.x1 + lay.rad + lay.laneW / 2 + 6;
     const wL = ringL - I.x, wR = I.x + I.w - ringR;
     const xL = I.x + wL / 2, xR = ringR + wR / 2, k = Math.max(0.55, Math.min(1.15, Math.min(wL, wR) / 80));
@@ -1625,7 +1644,7 @@ window.Abflug = (() => {
     item("band", xR, y2, k, drawBand, t);
   }
   function sides() {
-    const I = lay.island, right = lay.ax + S.cols * lay.cell;
+    const I = lay.P, right = lay.ax + S.cols * lay.cell;
     const gapL = lay.ax - I.x, gapR = I.x + I.w - right;
     return { I, gapL, gapR, xL: I.x + gapL / 2, xR: right + gapR / 2, k: Math.max(0.5, Math.min(1.1, Math.min(gapL, gapR) / 55)), apB: lay.ay + lay.cell * S.rows };
   }
@@ -2186,8 +2205,8 @@ window.Abflug = (() => {
   }
 
   function drawTerminal(t) {
-    const { top, gy0, ox, gw } = lay, I = lay.island;
-    ctx.fillStyle = simple ? C.floor : floorPat(); ctx.fillRect(I.x, 0, I.w, gy0);
+    const { top, gy0, ox, gw } = lay, I = lay.island, T = lay.T;
+    ctx.fillStyle = simple ? C.floor : floorPat(); ctx.fillRect(T.x, 0, T.w, gy0);
     // Markise unter der Kopfzeile
     if (!simple) {
     const aw = 22, ah = top + 6, awn = AWNINGS[decor.awning] || PASTEL;
